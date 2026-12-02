@@ -1,32 +1,61 @@
 import dotenv from "dotenv";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
-
 dotenv.config();
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+
+const MAX_CODE_LENGTH = 50000;
+const GEMINI_TIMEOUT_MS = 45000;
+
+const ARRAY_FIELDS = [
+  "summary",
+  "issues",
+  "suggestions",
+  "fixes",
+  "best_practices",
+  "complexity_analysis",
+  "security_concerns",
+  "optimization_opportunities",
+  "code_style",
+];
+
+const normalizeReviewPayload = (raw) => {
+  const result = {
+    title: typeof raw?.title === "string" && raw.title.trim() ? raw.title.trim() : "Code Review",
+  };
+  for (const field of ARRAY_FIELDS) {
+    result[field] = Array.isArray(raw?.[field]) ? raw[field] : [];
+  }
+  return result;
+};
 
 export const analyzeCode = async (req, res) => {
   try {
     const { code, language, format, tone } = req.body;
 
-    // Validate input
-    if (!code || !language) {
+    if (!code || !String(code).trim() || !language) {
       return res.status(400).json({
         ok: false,
         message: "Code and language are required"
       });
     }
 
-    //Check API key
-    if (!process.env.GEMINI_API_KEY) {
-      console.error("GEMINI_API_KEY not found in .env");
+    if (String(code).length > MAX_CODE_LENGTH) {
+      return res.status(400).json({
+        ok: false,
+        message: `Code snippet exceeds maximum length of ${MAX_CODE_LENGTH} characters`
+      });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      console.error("GEMINI_API_KEY not found in environment");
       return res.status(500).json({
         ok: false,
         message: "Server configuration error: Missing GEMINI_API_KEY"
       });
     }
 
-    console.log("Sending request to Gemini...");
+    const genAI = new GoogleGenerativeAI(apiKey);
 
     const systemPrompt = `You are a senior software engineer and professional code reviewer. 
         Your job is to analyze code and provide detailed, structured feedback in JSON format.
@@ -42,7 +71,6 @@ export const analyzeCode = async (req, res) => {
         \`\`\`
         `;
 
-    // Define JSON schema for Gemini output
     const schema = {
       type: "OBJECT",
       properties: {
@@ -69,15 +97,7 @@ export const analyzeCode = async (req, res) => {
       },
       required: [
         "title",
-        "summary",
-        "issues",
-        "suggestions",
-        "fixes",
-        "best_practices",
-        "complexity_analysis",
-        "security_concerns",
-        "optimization_opportunities",
-        "code_style"
+        ...ARRAY_FIELDS
       ]
     };
 
@@ -90,55 +110,55 @@ export const analyzeCode = async (req, res) => {
       }
     });
 
-    const result = await model.generateContent(systemPrompt);
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("AI_TIMEOUT")), GEMINI_TIMEOUT_MS)
+    );
+
+    const result = await Promise.race([
+      model.generateContent(systemPrompt),
+      timeoutPromise
+    ]);
+
     const responseText = result.response.text();
-
-    console.log("Gemini response received");
-
-    console.log("Raw response:", responseText.slice(0, 200));
-
-
     let parsedData;
 
     try {
-      parsedData = JSON.parse(responseText);
-    } 
-
-    catch (parseErr) {
+      const cleaned = responseText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      parsedData = normalizeReviewPayload(JSON.parse(cleaned));
+    } catch (parseErr) {
       console.warn("JSON parsing failed:", parseErr.message);
-
-      // Fallback if parsing fails
-      parsedData = {
+      parsedData = normalizeReviewPayload({
         title: "Code Review",
         summary: [responseText.slice(0, 300)],
-        issues: [],
-        suggestions: [],
-        fixes: [],
-        best_practices: [],
-        complexity_analysis: [],
-        security_concerns: [],
-        optimization_opportunities: [],
-        code_style: []
-      };
-
+      });
     }
 
-    // Return parsed data
     return res.status(200).json({
       ok: true,
       data: parsedData
     });
 
-
   } catch (error) {
-    console.error("Gemini analysis error:", error);
+    console.error("Gemini analysis error:", error?.message || error);
+
+    if (error?.message === "AI_TIMEOUT") {
+      return res.status(504).json({
+        ok: false,
+        message: "Code analysis timed out. Please try again with a smaller snippet."
+      });
+    }
+
+    const status = error?.status || error?.response?.status;
+    if (status === 429 || error?.message?.includes("429") || error?.message?.toLowerCase().includes("quota")) {
+      return res.status(429).json({
+        ok: false,
+        message: "AI rate limit reached. Please wait a moment and try again."
+      });
+    }
 
     return res.status(500).json({
       ok: false,
-      message: "Error analyzing code with Gemini",
-      error: error.message
+      message: "Error analyzing code with Gemini"
     });
-
   }
-
 };

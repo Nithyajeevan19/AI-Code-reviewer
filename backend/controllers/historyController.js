@@ -1,74 +1,65 @@
 import History from "../models/HistoryModel.js";
 import mongoose from "mongoose";
 
-// In-memory store fallback if MongoDB is not connected
-const memoryHistory = [];
-
 export const saveHistory = async (req, res) => {
   try {
     const { code, language, format, tone, analysisResult, title } = req.body;
-    const userId = req.user?.id || "60c72b2f9b1d8e25a8c9e0d1";
+    const userId = req.user?.id;
 
-    // If MongoDB is connected, save to the database
-    if (mongoose.connection.readyState === 1) {
-      const newHistory = await History.create({
-        userId,
-        code,
-        language,
-        format,
-        tone,
-        analysisResult,
-        title,
-      });
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized user", ok: false });
+    }
 
-      return res.status(201).json({
-        message: "History saved successfully (MongoDB)",
-        history: newHistory,
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        message: "Database unavailable. History could not be saved.",
+        ok: false,
       });
     }
 
-    // Fallback to in-memory store
-    const newHistory = {
-      _id: "mock_history_" + Date.now(),
+    const safeTitle = String(title || `${language || "Code"} Review`).slice(0, 100);
+
+    const newHistory = await History.create({
       userId,
       code,
       language,
       format,
       tone,
       analysisResult,
-      title,
-      createdAt: new Date().toISOString()
-    };
-
-    memoryHistory.unshift(newHistory); // Insert at the beginning (newest first)
-
-    res.status(201).json({
-      message: "History saved successfully (In-Memory Fallback)",
-      history: newHistory,
+      title: safeTitle,
     });
-    
+
+    return res.status(201).json({
+      message: "History saved successfully",
+      history: newHistory,
+      ok: true,
+    });
   } catch (err) {
     console.error("Save history error:", err);
-    res.status(500).json({ message: "Error saving history" });
+    res.status(500).json({ message: "Error saving history", ok: false });
   }
 };
 
 export const getUserHistory = async (req, res) => {
   try {
-    const userId = req.user?.id || "60c72b2f9b1d8e25a8c9e0d1";
+    const userId = req.user?.id;
 
-    // If MongoDB is connected, fetch from the database
-    if (mongoose.connection.readyState === 1) {
-      const history = await History.find({ userId }).sort({ createdAt: -1 });
-      return res.status(200).json({ history });
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized user", ok: false });
     }
 
-    // Fallback to in-memory store
-    const history = memoryHistory.filter(item => item.userId === userId);
-    res.status(200).json({ history });
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        message: "Database unavailable. History could not be fetched.",
+        ok: false,
+      });
+    }
+
+    const history = await History.find({ userId }).sort({ createdAt: -1 });
+    return res.status(200).json({ history, ok: true });
   } catch (err) {
     console.error("Fetch history error:", err);
-    res.status(500).json({ message: "Error fetching history" });
+    res.status(500).json({ message: "Error fetching history", ok: false });
   }
 };
 

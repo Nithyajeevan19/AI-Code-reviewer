@@ -1,35 +1,24 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const getApiUrl = () => {
-  const envUrl = import.meta.env.VITE_API_URL;
-  if (!envUrl || envUrl === "undefined" || envUrl === "null") {
-    return "https://ai-code-reviewer-2-rkq0.onrender.com";
-  }
-  return envUrl.endsWith('/') ? envUrl.slice(0, -1) : envUrl;
-};
-const API_URL = getApiUrl();
+import { API_URL } from "../config/api";
+import { InputContext } from "../context/InputContextProvider";
 
 export default function LoginForm() {
-  
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { handleLoginSuccess } = useContext(InputContext);
 
-
-  //FIXED: Better token check logic
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
-      // Validate token before redirecting
       validateTokenAndRedirect(token);
     }
   }, []);
-
 
   const validateTokenAndRedirect = async (token) => {
     try {
@@ -42,7 +31,6 @@ export default function LoginForm() {
       if (response.ok) {
         navigate("/");
       } else if (response.status === 401 || response.status === 403) {
-        // Token is invalid, remove it
         localStorage.removeItem('token');
       }
     } catch (err) {
@@ -54,7 +42,6 @@ export default function LoginForm() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -73,15 +60,10 @@ export default function LoginForm() {
 
       const data = await res.json();
 
-      if (res.ok) {
-        localStorage.setItem("token", data.jwt_token);
+      if (res.ok && data.jwt_token) {
+        await handleLoginSuccess(data.jwt_token);
         setMessage("Login successful! Redirecting...");
-
-        setTimeout(() => {
-          navigate("/");
-          window.location.reload(); // Ensure context refreshes
-        }, 800);
-
+        navigate("/");
       } else {
         setMessage(data.message || "Login failed");
       }

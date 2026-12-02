@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Bug, User, Settings, LogOut } from "lucide-react";
+import { Bug, User, LayoutDashboard, LogOut } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useContext } from 'react';
 import { InputContext } from '../context/InputContextProvider';
@@ -54,8 +54,8 @@ function Header() {
                   <User className="w-4 h-4 mr-2" /> Profile
                 </DropdownMenuItem>
 
-                <DropdownMenuItem onClick={() => navigate('/settings')} className="text-slate-300 hover:bg-slate-800">
-                  <Settings className="w-4 h-4 mr-2" /> Settings
+                <DropdownMenuItem onClick={() => navigate('/dashboard')} className="text-slate-300 hover:bg-slate-800">
+                  <LayoutDashboard className="w-4 h-4 mr-2" /> Dashboard
                 </DropdownMenuItem>
 
                 <DropdownMenuSeparator className="bg-slate-800" />

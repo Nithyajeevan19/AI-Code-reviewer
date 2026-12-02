@@ -3,15 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const getApiUrl = () => {
-  const envUrl = import.meta.env.VITE_API_URL;
-  if (!envUrl || envUrl === "undefined" || envUrl === "null") {
-    return "https://ai-code-reviewer-2-rkq0.onrender.com";
-  }
-  return envUrl.endsWith('/') ? envUrl.slice(0, -1) : envUrl;
-};
-const API_URL = getApiUrl();
+import { API_URL } from "../config/api";
 
 export default function RegisterForm() {
   const navigate = useNavigate();

@@ -1,13 +1,14 @@
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Menu, X } from 'lucide-react';
 import CodeInput from './CodeInput';
 import Result from './Result';
 import SideBar from './SideBar';
 import Header from './Header';
 
-
-
 function Home() {
-  
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
   return (
     <div className="h-screen bg-slate-950 flex flex-col overflow-hidden">
       {/* Animated Background */}
@@ -25,24 +26,24 @@ function Home() {
         <motion.button
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
+          onClick={() => setIsSidebarOpen((prev) => !prev)}
+          aria-label="Toggle history sidebar"
           className="md:hidden fixed bottom-6 left-6 z-50 p-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-full shadow-2xl shadow-blue-500/50"
         >
-          <motion.div
-            animate={{ rotate:  180 }}
-            transition={{ duration: 0.3 }}
-          >
-          </motion.div>
+          {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </motion.button>
 
         {/* Mobile Overlay */}
         <AnimatePresence>
-          
+          {isSidebarOpen && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              onClick={() => setIsSidebarOpen(false)}
               className="md:hidden fixed inset-0 bg-black/60 z-30 backdrop-blur-sm"
             />
+          )}
         </AnimatePresence>
 
         {/* Sidebar */}
@@ -52,10 +53,11 @@ function Home() {
           transition={{ duration: 0.5 }}
           className={`
             fixed md:static h-full z-40
-            transform transition-transform duration-300 ease-in-out md:transform-none
+            transform transition-transform duration-300 ease-in-out md:translate-x-0
+            ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
           `}
         >
-          <SideBar />
+          <SideBar closeSidebar={() => setIsSidebarOpen(false)} />
         </motion.div>
 
         {/* Main Content - Split Screen with independent scrolls */}

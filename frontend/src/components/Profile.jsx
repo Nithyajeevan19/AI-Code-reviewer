@@ -48,7 +48,8 @@ export default function Profile() {
   };
 
   if (loading) {
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-100 to-indigo-50 p-8 flex items-center justify-center">
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-100 to-indigo-50 p-8 flex items-center justify-center">
         <div className="max-w-2xl mx-auto w-full">
           <div className="animate-pulse">
             <div className="h-10 bg-slate-200 rounded mb-8 w-48"></div>
@@ -62,6 +63,7 @@ export default function Profile() {
           </div>
         </div>
       </div>
+    );
   }
 
   return (

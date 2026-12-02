@@ -1,43 +1,33 @@
 import { useState, createContext, useEffect } from "react";
 import formatExactTime from "../utility/timeResponse";
+import { API_URL } from "../config/api";
 
 export const InputContext = createContext();
-const getApiUrl = () => {
-  const envUrl = import.meta.env.VITE_API_URL;
-  if (!envUrl || envUrl === "undefined" || envUrl === "null") {
-    return "https://ai-code-reviewer-2-rkq0.onrender.com";
-  }
-  return envUrl.endsWith('/') ? envUrl.slice(0, -1) : envUrl;
+
+const INITIAL_REVIEW_DATA = {
+  summary: [],
+  issues: [],
+  suggestions: [],
+  fixes: [],
+  best_practices: [],
+  complexity_analysis: [],
+  security_concerns: [],
+  optimization_opportunities: [],
+  code_style: [],
 };
-const API_URL = getApiUrl();
 
 export default function InputContextProvider({ children }) {
   const [language, setLanguage] = useState("javascript");
   const [code, setCode] = useState("");
+  const [data, setData] = useState(INITIAL_REVIEW_DATA);
 
-  const [data, setData] = useState({
-    summary: [],
-    issues: [],
-    suggestions: [],
-    fixes: [],
-    best_practices: [],
-    complexity_analysis: [],
-    security_concerns: [],
-    optimization_opportunities: [],
-    code_style: [],
-  });
-
-  
   const [loading, setIsLoading] = useState(false);
   const [responseTime, setResponseTime] = useState("");
   const [history, setHistory] = useState([]);
   const [format, setFormat] = useState('brief');
   const [tone, setTone] = useState('concise');
-
-  // FIXED: Better token and auth state management
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
-  // Check authentication status on mount
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (token) {
@@ -46,14 +36,24 @@ export default function InputContextProvider({ children }) {
     }
   }, []);
 
+  const clearAuthSession = () => {
+    localStorage.removeItem('token');
+    setIsAuthenticated(false);
+    setHistory([]);
+  };
+
+  const handleLoginSuccess = async (token) => {
+    localStorage.setItem('token', token);
+    setIsAuthenticated(true);
+    await fetchHistoryFromBackend();
+  };
 
   // Fetch history from backend
   const fetchHistoryFromBackend = async () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) {
-        console.log('No token found, skipping history fetch');
-        setHistory([]); // Clear history if no token
+        setHistory([]);
         return;
       }
 
@@ -66,32 +66,22 @@ export default function InputContextProvider({ children }) {
 
       if (response.ok) {
         const result = await response.json();
-        console.log("Fetched history:", result);
         setHistory(result.history || []);
         setIsAuthenticated(true);
+      } else if (response.status === 401 || response.status === 403) {
+        clearAuthSession();
       } else {
         console.error('Failed to fetch history:', response.status);
-        // If 401/403, clear auth state
-        if (response.status === 401 || response.status === 403) {
-          localStorage.removeItem('token');
-          setIsAuthenticated(false);
-          setHistory([]);
-        }
       }
     } catch (error) {
       console.error('Error fetching history:', error);
-      setHistory([]);
     }
   };
-
 
   const saveHistoryToBackend = async (historyData) => {
     try {
       const token = localStorage.getItem('token');
-      if (!token) {
-        console.log('No token found, cannot save history');
-        return;
-      }
+      if (!token) return;
 
       const response = await fetch(`${API_URL}/api/history/save`, {
         method: 'POST',
@@ -104,19 +94,19 @@ export default function InputContextProvider({ children }) {
 
       if (response.ok) {
         const result = await response.json();
-        console.log('History saved successfully:', result);
-
-        setHistory(prev => [result.history, ...prev]);
+        if (result.history) {
+          setHistory(prev => [result.history, ...prev]);
+        }
+      } else if (response.status === 401 || response.status === 403) {
+        clearAuthSession();
       } else {
-        console.error(' Failed to save history:', response.status);
+        console.error('Failed to save history:', response.status);
       }
     } catch (error) {
       console.error('Error saving history:', error);
     }
   };
 
-  // FIXED: Enhanced handleSubmit with better error handling
-  // frontend - InputContextProvider.jsx
   const handleSubmit = async () => {
     setResponseTime("");
     const startTime = Date.now();
@@ -127,16 +117,9 @@ export default function InputContextProvider({ children }) {
 
     if (!token) {
       setData({
+        ...INITIAL_REVIEW_DATA,
         title: "Authentication Error",
         summary: ["Please log in first to analyze code"],
-        issues: [],
-        suggestions: [],
-        fixes: [],
-        best_practices: [],
-        complexity_analysis: [],
-        security_concerns: [],
-        optimization_opportunities: [],
-        code_style: [],
       });
       setIsLoading(false);
       return;
@@ -158,28 +141,26 @@ export default function InputContextProvider({ children }) {
       });
 
       if (!res.ok) {
-        const errorData = await res.json();
+        if (res.status === 401 || res.status === 403) {
+          clearAuthSession();
+        }
+        const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.message || "Failed to analyze code");
       }
 
       const result = await res.json();
-      const endTime = Date.now();
-      const timeTaken = endTime - startTime;
+      const timeTaken = Date.now() - startTime;
       setResponseTime(formatExactTime(timeTaken));
 
-      //Backend now returns { ok: true, data: parsedData }
       const parsedData = result.data;
-
       if (!parsedData) {
         throw new Error("No data received from server");
       }
 
       setData(parsedData);
-      setIsLoading(false);
 
-      // Save to backend
       await saveHistoryToBackend({
-        title: parsedData.title || `${language} Code Review`,
+        title: (parsedData.title || `${language} Code Review`).slice(0, 100),
         code,
         language,
         format,
@@ -188,41 +169,22 @@ export default function InputContextProvider({ children }) {
       });
 
     } catch (e) {
-      console.error("Error:", e);
+      console.error("Analysis error:", e);
       setData({
+        ...INITIAL_REVIEW_DATA,
         title: "Analysis Error",
         summary: [e.message || "Failed to parse AI response or API returned invalid data."],
-        issues: [],
-        suggestions: [],
-        fixes: [],
-        best_practices: [],
-        complexity_analysis: [],
-        security_concerns: [],
-        optimization_opportunities: [],
-        code_style: [],
       });
+    } finally {
       setIsLoading(false);
     }
   };
 
-
-
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    setIsAuthenticated(false);
-    setHistory([]);
+    clearAuthSession();
     setCode("");
-    setData({
-      summary: [],
-      issues: [],
-      suggestions: [],
-      fixes: [],
-      best_practices: [],
-      complexity_analysis: [],
-      security_concerns: [],
-      optimization_opportunities: [],
-      code_style: [],
-    });
+    setResponseTime("");
+    setData(INITIAL_REVIEW_DATA);
   };
 
   return (
@@ -247,6 +209,7 @@ export default function InputContextProvider({ children }) {
         fetchHistoryFromBackend,
         isAuthenticated,
         setIsAuthenticated,
+        handleLoginSuccess,
         handleLogout
       }}
     >
