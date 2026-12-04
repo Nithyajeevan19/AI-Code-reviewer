@@ -4,7 +4,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 dotenv.config();
 
 const MAX_CODE_LENGTH = 50000;
-const GEMINI_TIMEOUT_MS = 45000;
+const GEMINI_ATTEMPT_TIMEOUT_MS = 15000;
 
 const ARRAY_FIELDS = [
   "summary",
@@ -103,8 +103,10 @@ export const analyzeCode = async (req, res) => {
 
     const candidates = [...new Set([
       process.env.GEMINI_MODEL,
+      "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
       "gemini-flash-latest",
+      "gemini-3.7-flash",
     ].filter(Boolean))];
 
     let result;
@@ -122,7 +124,7 @@ export const analyzeCode = async (req, res) => {
         });
 
         const timeoutPromise = new Promise((_, reject) => {
-          timerId = setTimeout(() => reject(new Error("AI_TIMEOUT")), GEMINI_TIMEOUT_MS);
+          timerId = setTimeout(() => reject(new Error("AI_TIMEOUT")), GEMINI_ATTEMPT_TIMEOUT_MS);
         });
 
         result = await Promise.race([
@@ -135,8 +137,16 @@ export const analyzeCode = async (req, res) => {
         clearTimeout(timerId);
         lastError = err;
         const errStatus = err?.status || err?.response?.status;
-        if (errStatus === 404 || err?.message?.includes("404")) {
-          console.warn(`Model ${modelName} unavailable (404), trying fallback...`);
+        const errMsg = err?.message || "";
+        const isTransientOrUnsupported =
+          err?.message === "AI_TIMEOUT" ||
+          errStatus === 404 || errMsg.includes("404") ||
+          errStatus === 503 || errMsg.includes("503") ||
+          errStatus === 429 || errMsg.includes("429");
+
+        if (isTransientOrUnsupported) {
+          console.warn(`Model ${modelName} failed (${errStatus || errMsg.slice(0, 60)}), trying next fallback...`);
+          await new Promise((r) => setTimeout(r, 300));
           continue;
         }
         throw err;
@@ -181,6 +191,20 @@ export const analyzeCode = async (req, res) => {
       return res.status(429).json({
         ok: false,
         message: "AI rate limit reached. Please wait a moment and try again."
+      });
+    }
+
+    if (status === 503 || error?.message?.includes("503")) {
+      return res.status(503).json({
+        ok: false,
+        message: "AI service is temporarily experiencing high demand. Please try again in a few seconds."
+      });
+    }
+
+    if (status === 401 || status === 403) {
+      return res.status(500).json({
+        ok: false,
+        message: "AI service authentication failed. Please verify GEMINI_API_KEY."
       });
     }
 
