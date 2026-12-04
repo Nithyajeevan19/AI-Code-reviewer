@@ -101,23 +101,51 @@ export const analyzeCode = async (req, res) => {
       ]
     };
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: schema,
-        temperature: 0.2
+    const candidates = [...new Set([
+      process.env.GEMINI_MODEL,
+      "gemini-3.5-flash-lite",
+      "gemini-flash-latest",
+    ].filter(Boolean))];
+
+    let result;
+    let lastError;
+    for (const modelName of candidates) {
+      let timerId;
+      try {
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: schema,
+            temperature: 0.2
+          }
+        });
+
+        const timeoutPromise = new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error("AI_TIMEOUT")), GEMINI_TIMEOUT_MS);
+        });
+
+        result = await Promise.race([
+          model.generateContent(systemPrompt),
+          timeoutPromise
+        ]);
+        clearTimeout(timerId);
+        break;
+      } catch (err) {
+        clearTimeout(timerId);
+        lastError = err;
+        const errStatus = err?.status || err?.response?.status;
+        if (errStatus === 404 || err?.message?.includes("404")) {
+          console.warn(`Model ${modelName} unavailable (404), trying fallback...`);
+          continue;
+        }
+        throw err;
       }
-    });
+    }
 
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("AI_TIMEOUT")), GEMINI_TIMEOUT_MS)
-    );
-
-    const result = await Promise.race([
-      model.generateContent(systemPrompt),
-      timeoutPromise
-    ]);
+    if (!result) {
+      throw lastError || new Error("No compatible Gemini model available");
+    }
 
     const responseText = result.response.text();
     let parsedData;
